@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DevHub game server status</title><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<style>
+:root{--ink:#16181b;--slab:#23262a;--line:#34383d;--paper:#e9e5db;--dim:#9a978e;--gold:#e8b923;--accent:#3ddc84;--ok:#8fcf8a;--red:#e0502d}
+*{box-sizing:border-box}body{margin:0;background:var(--ink);color:var(--paper);font:14px/1.4 system-ui,Arial,sans-serif}
+header{display:flex;gap:16px;align-items:center;flex-wrap:wrap;padding:12px 20px;background:var(--slab);border-bottom:2px solid var(--gold)}
+header b{font-size:18px;letter-spacing:.06em;text-transform:uppercase}header small{color:var(--dim)}.sp{flex:1}
+main{max-width:1100px;margin:0 auto;padding:18px}.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:16px}
+.tile{background:var(--slab);border:1px solid var(--line);padding:10px 12px}.tile small{display:block;color:var(--dim);font-size:10px;letter-spacing:.14em;text-transform:uppercase}.tile span{font:700 24px monospace}
+h2{font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:var(--dim);margin:18px 0 8px}.grid{display:grid;grid-template-columns:2fr 1fr;gap:16px}@media(max-width:800px){.grid{grid-template-columns:1fr}}
+.room{background:var(--slab);border:1px solid var(--line);margin-bottom:10px;padding:10px 12px}.rh{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}.code{font:700 20px monospace;letter-spacing:.12em}
+.chip{font-size:10px;letter-spacing:.12em;text-transform:uppercase;padding:2px 7px;border:1px solid var(--line);color:var(--dim)}.chip.playing{color:var(--ok);border-color:var(--ok)}.chip.lobby{color:var(--gold);border-color:var(--gold)}
+.seats{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:4px 12px;margin-top:6px}.seat{display:flex;gap:6px;align-items:center}.seat em{margin-left:auto;color:var(--dim);font:11px monospace;font-style:normal}
+.dot{width:9px;height:9px;border-radius:50%;background:#4a4e55}.dot.on{background:var(--ok)}.dot.bot{background:none;border:2px solid var(--dim)}.ready{color:var(--ok)}
+.feed{background:var(--slab);border:1px solid var(--line);padding:6px 12px;max-height:480px;overflow:auto;font-size:12px}.feed div{padding:4px 0;border-bottom:1px solid #2c3035}.feed time{color:var(--dim);font-family:monospace;margin-right:8px}
+.empty{color:var(--dim);padding:18px;border:1px dashed var(--line);text-align:center}input{background:var(--ink);border:1px solid var(--line);color:var(--paper);padding:6px 8px;font:13px monospace;width:170px}
+button{background:var(--accent);border:0;color:#16181b;font-weight:700;padding:6px 11px;cursor:pointer}.err{color:var(--red)}
+</style></head><body>
+<header><b id="title">Server status</b><small id="sub">connecting...</small><span class="sp"></span><span><input id="key" type="password" placeholder="admin key (optional)" autocomplete="off"> <button id="setkey">Show codes</button></span></header>
+<main><div class="tiles" id="tiles"></div><div class="grid"><div><h2>Rooms</h2><div id="rooms"></div></div><div><h2>Live activity</h2><div class="feed" id="feed"></div></div></div></main>
+<script>
+var $=function(i){return document.getElementById(i)},key=sessionStorage.getItem("gs.admin")||"";$("key").value=key;
+$("setkey").onclick=function(){key=$("key").value.trim();sessionStorage.setItem("gs.admin",key);load()};
+function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
+function dur(s){return s<90?s+"s":s<5400?Math.round(s/60)+"m":s<172800?Math.round(s/3600)+"h":Math.round(s/86400)+"d"}
+function post(p,b){return fetch(p,{method:"POST",headers:{authorization:"Bearer "+key},body:JSON.stringify(b)}).then(load)}
+function draw(d){var T=d.totals,S=d.server;$("title").textContent=S.name;$("sub").textContent=S.version+" · up "+dur(S.uptimeSec)+" · "+(d.admin?"admin view":"room codes hidden");
+ var tl=$("tiles");tl.textContent="";[["Online now",T.online],["Rooms",T.rooms],["Playing",T.playing],["Lobbies",T.lobby],["Players / bots",T.humans+" / "+T.bots],["Actions",T.actions]].forEach(function(x){var t=el("div","tile");t.appendChild(el("small",0,x[0]));t.appendChild(el("span",0,x[1]));tl.appendChild(t)});
+ var R=$("rooms");R.textContent="";if(!d.rooms.length)R.appendChild(el("div","empty","No rooms right now."));
+ d.rooms.forEach(function(r){var c=el("div","room"),h=el("div","rh");h.appendChild(el("span","code",r.code));h.appendChild(el("span","chip "+r.state,r.state));
+  if(r.state==="playing")h.appendChild(el("span",0,"round "+r.round+(r.roundSecs?" · "+(r.deadlineIn==null?"":r.deadlineIn+"s left"):" · no time limit")));
+  h.appendChild(el("span","chip",dur(r.idleSec)+" idle"));
+  if(d.admin){var b=el("button",0,"Close");b.style.marginLeft="auto";b.onclick=function(){if(confirm("Close room "+r.code+"?"))post("/api/admin/close",{room:r.code})};h.appendChild(b)}
+  c.appendChild(h);var sd=el("div","seats");r.seats.forEach(function(s){var x=el("div","seat");x.appendChild(el("span","dot "+(s.type==="bot"?"bot":s.online?"on":"")));x.appendChild(el("span",0,s.name+(s.type==="bot"?" ("+s.style+")":"")));
+   if(s.ready!=null&&s.type==="human"&&r.state==="playing")x.appendChild(el("span",s.ready?"ready":"", s.ready?"ready":"thinking"));if(s.label)x.appendChild(el("em",0,s.label));sd.appendChild(x)});c.appendChild(sd);R.appendChild(c)});
+ if(d.admin&&d.rooms.some(function(r){return r.state==="finished"})){var a=el("button",0,"Close all finished games");a.onclick=function(){post("/api/admin/close",{all:"finished"})};R.appendChild(a)}
+ var F=$("feed");F.textContent="";d.events.forEach(function(e){var x=el("div");x.appendChild(el("time",0,new Date(e.t).toLocaleTimeString()));x.appendChild(document.createTextNode(e.text));F.appendChild(x)})}
+function load(){fetch("/api/status",{headers:key?{authorization:"Bearer "+key}:{}}).then(function(r){return r.json()}).then(function(d){if(d.error)throw new Error(d.error);draw(d)}).catch(function(e){$("sub").textContent="Cannot read the server: "+e.message})}
+load();setInterval(load,3000);
+</script></body></html>

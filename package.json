@@ -1,0 +1,16 @@
+{
+  "name": "devhub-game-server",
+  "version": "1.0.0",
+  "description": "Autheo template: a dependency-free multiplayer game server (rooms, bots, simultaneous rounds, rejoin, saved games, status page) ready to deploy on Autheo DevHub.",
+  "private": true,
+  "license": "UNLICENSED",
+  "main": "src/index.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node tests/run.js",
+    "dev": "SERVE_CLIENT=1 DATA_DIR= node src/index.js"
+  }
+}

@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Race to 15 (template demo)</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230d1117'/%3E%3Cpath d='M8 22l8-14 8 14z' fill='%233ddc84'/%3E%3C/svg%3E">
+<style>
+:root{--ink:#16181b;--slab:#23262a;--line:#34383d;--paper:#e9e5db;--dim:#9a978e;--gold:#e8b923;--accent:#3ddc84;--ok:#8fcf8a}
+*{box-sizing:border-box}body{margin:0;background:var(--ink);color:var(--paper);font:15px/1.4 system-ui,Arial,sans-serif}
+main{max-width:640px;margin:0 auto;padding:20px}h1{font-size:22px;letter-spacing:.06em;text-transform:uppercase;margin:6px 0 14px}h1 b{color:var(--accent)}
+.box{background:var(--slab);border:1px solid var(--line);padding:14px;margin-bottom:14px}h3{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);margin:12px 0 6px}
+input,select{width:100%;background:var(--ink);border:1px solid var(--line);color:var(--paper);padding:9px;font:inherit;margin-bottom:8px}
+button{background:var(--accent);border:0;color:#16181b;font-weight:700;padding:9px 14px;cursor:pointer;font:inherit;font-weight:700}button.ghost{background:none;border:1px solid var(--line);color:var(--paper)}button:disabled{opacity:.4;cursor:default}
+.row{display:flex;gap:8px;flex-wrap:wrap}.dim{color:var(--dim);font-size:13px}.code{font:700 54px/1.1 monospace;letter-spacing:.25em;text-align:center;user-select:all}
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}.pip{display:flex;align-items:center;gap:6px;padding:5px 10px;border:2px solid var(--line);background:var(--slab);font-size:13px}.pip.ready{border-color:var(--ok)}.pip.away{opacity:.45}
+.pip .ck{width:14px;height:14px;border-radius:50%;border:2px solid var(--dim)}.pip.ready .ck{background:var(--ok);border-color:var(--ok)}
+.nums button{font-size:28px;width:64px;height:64px}.nums button.on{outline:3px solid #fff}
+table{width:100%;border-collapse:collapse}td{padding:4px 0;border-bottom:1px solid var(--line)}.msg{color:#e0502d;min-height:1.4em}
+</style></head><body><main>
+<h1>Race to <b>15</b></h1>
+<div id="menu"><div class="box"><h3>Server</h3><input id="srv" placeholder="blank = the server that served this page"><div class="dim" id="srvinfo"></div>
+ <h3>Your name</h3><input id="name" value="Player" maxlength="16"><div class="row"><button id="create">Create room</button></div>
+ <h3>Join or rejoin with a code</h3><input id="code" placeholder="ABCD" maxlength="4" style="text-transform:uppercase"><button id="join" class="ghost" style="width:100%">Join room</button>
+ <div class="dim">Dropped out of a running game? Enter its code and the same name to take your seat back.</div><div class="msg" id="mmsg"></div></div></div>
+<div id="lobby" class="box" style="display:none"></div>
+<div id="game" style="display:none"></div>
+</main>
+<script>
+// A deliberately small client: ~100 lines, no build step. Replace the game section (render + the actions you send); the menu/lobby/ready bar are reusable.
+(function(){
+var $=function(i){return document.getElementById(i)},api=(localStorage.getItem("gs.server")||"").replace(/\/$/,""),net=null,seat=0,last=null;
+$("srv").value=api;$("name").value=localStorage.getItem("gs.name")||"Player";
+function post(p,b){return fetch(api+p,{method:"POST",body:JSON.stringify(b)}).then(function(r){return r.json()})}
+function setApi(){api=$("srv").value.trim().replace(/\/$/,"");localStorage.setItem("gs.server",api);localStorage.setItem("gs.name",$("name").value)}
+function msg(t){$("mmsg").textContent=t}
+function fail(e){msg("Cannot reach the server"+(api?" at "+api:"")+".")}
+$("create").onclick=function(){setApi();post("/api/create",{name:$("name").value}).then(function(r){r.error?msg(r.error):enter(r)},fail)};
+$("join").onclick=function(){setApi();post("/api/join",{room:$("code").value.toUpperCase(),name:$("name").value}).then(function(r){r.error?msg(r.error):enter(r)},fail)};
+// invite links: ?room=ABCD&server=https://...
+var q=new URLSearchParams(location.search);if(q.get("server")){api=q.get("server");$("srv").value=api}if(q.get("room")){$("code").value=q.get("room").toUpperCase();msg("Invite for room "+$("code").value+": check your name and press Join room.")}
+fetch(api+"/api/info").then(function(r){return r.json()}).then(function(i){$("srvinfo").textContent="Connected: "+i.name+" ("+i.version+")"}).catch(function(){$("srvinfo").textContent="No server found here yet."});
+function enter(r){net={room:r.room,token:r.token};seat=r.seat;var es=new EventSource(api+"/api/events?room="+r.room+"&token="+r.token);net.es=es;
+ es.onmessage=function(e){var d=JSON.parse(e.data);if(d.type==="closed"){es.close();alert("This room was closed ("+(d.reason||"")+").");location.reload();return}seat=d.seat;if(d.type==="lobby")lobby(d);else game(d)}}
+function copy(t,b){var o=b.textContent;(navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(function(){b.textContent="Copied";setTimeout(function(){b.textContent=o},1200)},function(){prompt("Copy this:",t)})}
+function lobby(d){$("menu").style.display="none";$("game").style.display="none";var L=$("lobby"),host=d.seat===0;L.style.display="block";
+ var link=location.origin+location.pathname+"?room="+d.room+(api?"&server="+encodeURIComponent(api):"");
+ L.innerHTML="<div class='dim' style='text-align:center'>ROOM CODE</div><div class='code'>"+d.room+"</div><div class='row' style='justify-content:center'><button id='cc'>Copy code</button><button class='ghost' id='cl'>Copy invite link</button></div>"+
+ "<h3>Players</h3><div class='bar'>"+d.humans.map(function(h,i){return"<div class='pip "+(h.online?"":"away")+"'><span class='ck'></span>"+h.name+(i===0?" (host)":"")+"</div>"}).join("")+d.bots.map(function(b){return"<div class='pip'><span class='ck'></span>bot: "+b+"</div>"}).join("")+"</div>"+
+ (host?"<div class='row'><button class='ghost' id='ab'>+ Bot</button><button class='ghost' id='rb'>- Bot</button></div><h3>Round timer</h3><select id='rs'>"+[0,30,60,90,180].map(function(x){return"<option value='"+x+"' "+(x===d.roundSecs?"selected":"")+">"+(x?x+" seconds":"No time limit (rounds end when everyone is ready)")+"</option>"}).join("")+"</select><button id='go' style='width:100%'>Start game</button>":"<p class='dim'>Waiting for "+d.host+" to start...</p>")+
+ "<div class='row' style='margin-top:10px'><button class='ghost' id='lv'>"+(host?"Close room":"Leave room")+"</button></div><div class='msg' id='lm'></div>";
+ $("cc").onclick=function(){copy(d.room,this)};$("cl").onclick=function(){copy(link,this)};$("lv").onclick=function(){post("/api/"+(host?"close":"leave"),net).then(function(){location.reload()})};
+ if(host){var up=function(x){post("/api/lobby",Object.assign({room:net.room,token:net.token,bots:d.bots,roundSecs:+$("rs").value},x||{}))};
+  $("ab").onclick=function(){up({bots:d.bots.concat(d.botStyles[d.bots.length%d.botStyles.length])})};$("rb").onclick=function(){up({bots:d.bots.slice(0,-1)})};$("rs").onchange=function(){up()};
+  $("go").onclick=function(){post("/api/start",net).then(function(r){if(r.error)$("lm").textContent=r.error})}}}
+// ---- the ready bar: who has pressed Ready this round. Reuse it as is: it only needs players[].ready and d.online
+function readyBar(S,d){return"<div class='bar'>"+S.players.map(function(p,i){var away=i<d.online.length&&!d.online[i];return"<div class='pip "+(p.ready?"ready":"")+(away?" away":"")+"'><span class='ck'></span>"+p.name+(p.ai?" (bot)":"")+(i===seat?" (you)":"")+"</div>"}).join("")+"</div>"}
+function game(d){$("menu").style.display="none";$("lobby").style.display="none";var G=$("game"),S=d.state,me=S.players[seat];G.style.display="block";
+ var nr=S.players.filter(function(p){return p.ready}).length;
+ G.innerHTML="<div class='box'>"+readyBar(S,d)+"<div class='dim'>Round "+S.round+" · "+nr+" of "+S.players.length+" ready"+(d.roundSecs?"":" · no time limit")+"</div></div>"+
+ (S.over?"<div class='box'><h3>Game over</h3><b>"+S.players[S.winner].name+" wins</b></div>":"<div class='box picks'><h3>Pick a number, then Ready</h3><div class='row nums'>"+[1,2,3].map(function(n){return"<button data-n='"+n+"' class='"+(me.pick===n?"on":"")+"' "+(me.ready?"disabled":"")+">"+n+"</button>"}).join("")+"</div><div class='row' style='margin-top:10px'><button id='rd' "+(me.ready?"disabled":"")+">"+(me.ready?"Waiting for the others...":me.pick?"Ready":"Ready (pass)")+"</button></div><div class='msg' id='gm'></div></div>")+
+ "<div class='box'><h3>Scores (first to "+S.target+")</h3><table>"+S.players.map(function(p){return"<tr><td>"+p.name+"</td><td style='text-align:right'>"+p.score+"</td></tr>"}).join("")+"</table></div>"+
+ "<div class='row'><button class='ghost' id='lv2'>"+(seat===0?"Close room":"Leave")+"</button></div>";
+ [].forEach.call(G.querySelectorAll("[data-n]"),function(b){b.onclick=function(){act({type:"pick",n:+b.getAttribute("data-n")})}});if($("rd"))$("rd").onclick=function(){act({type:"ready"})};
+ $("lv2").onclick=function(){if(confirm(seat===0?"Close this room for everyone?":"Leave? You can rejoin with the code and your name."))post("/api/"+(seat===0?"close":"leave"),net).then(function(){location.reload()})}}
+function act(a){post("/api/act",{room:net.room,token:net.token,action:a}).then(function(r){if(r&&r.ok===false&&$("gm"))$("gm").textContent=r.error})}
+})();
+</script></body></html>
